@@ -5,13 +5,16 @@ from django.db import models
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from tenants.models import Tenant
+from core.audit import AuditedModel
 
 
-class TenantIntegration(models.Model):
+class TenantIntegration(AuditedModel):
     """
     Stores per-tenant integration configurations (e.g., n8n webhook URLs).
     Each tenant can have their own integrations configured.
     """
+
+    audit_redacted_fields = frozenset({'headers'})
 
     INTEGRATION_TYPES = [
         ('n8n', 'n8n Webhook'),
@@ -74,11 +77,13 @@ class TenantIntegration(models.Model):
         return f"{self.tenant.name} - {self.name} ({self.get_integration_type_display()})"
 
 
-class IntegrationSync(models.Model):
+class IntegrationSync(AuditedModel):
     """
     Tracks the sync status of individual objects to external systems.
     Provides idempotency, audit trail, and retry management.
     """
+
+    audit_ignored_fields = frozenset({'retry_count', 'last_attempt_at', 'status', 'last_error'})
 
     STATUS_CHOICES = [
         ('pending', 'Pending'),
@@ -165,11 +170,13 @@ class IntegrationSync(models.Model):
         return self.status == 'failed' and self.retry_count < max_retries
 
 
-class IntegrationRequestLog(models.Model):
+class IntegrationRequestLog(AuditedModel):
     """
     Unified logging for all integration HTTP requests (inbound and outbound).
     Provides detailed audit trail with request/response data, timing, and status.
     """
+
+    track_change_history = False
 
     DIRECTION_CHOICES = [
         ('inbound', 'Inbound (External to Us)'),
@@ -312,7 +319,7 @@ class IntegrationRequestLog(models.Model):
         return f"{self.direction} {self.method} {status} - {self.timestamp}"
 
 
-class CustomAction(models.Model):
+class CustomAction(AuditedModel):
     """
     Admin-configurable action buttons shown on WorkItem and Task detail pages.
     When clicked, sends an HTTP POST to the configured webhook URL with full record data.

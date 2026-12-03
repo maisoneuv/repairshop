@@ -2,6 +2,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from core.audit import stamp_created
 from core.models import Address
 from core.serializer_fields import TenantScopedPrimaryKeyRelatedField
 from customers.models import Customer, Lead
@@ -290,9 +291,9 @@ class AppointmentSerializer(serializers.ModelSerializer):
 
     def _replace_windows(self, appointment, windows):
         appointment.availability_windows.all().delete()
-        AvailabilityWindow.objects.bulk_create(
-            AvailabilityWindow(appointment=appointment, **window) for window in windows
-        )
+        AvailabilityWindow.objects.bulk_create(stamp_created(
+            [AvailabilityWindow(appointment=appointment, **window) for window in windows]
+        ))
 
     @transaction.atomic
     def create(self, validated_data):

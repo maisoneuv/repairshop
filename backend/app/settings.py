@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     'calls',
     'mobile',
     'appointments',
+    'auditlog',
     # Stores spent refresh tokens - required for rotation to work.
     'rest_framework_simplejwt.token_blacklist',
 ]
@@ -81,12 +82,15 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'core.audit.AuditUserMiddleware',
     'tenants.middleware.TenantMiddleware',
     'core.middleware.UpdateLastActivityMiddleware',
     'integrations.middleware.APIKeyRequestLoggingMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+AUDITLOG_DISABLE_ON_RAW_SAVE = True
 
 ROOT_URLCONF = 'app.urls'
 print(BASE_DIR)

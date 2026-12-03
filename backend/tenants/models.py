@@ -1,7 +1,8 @@
 from django.db import models
 from tenants.managers import TenantAwareManager
+from core.audit import AuditedModel
 
-class Tenant(models.Model):
+class Tenant(AuditedModel):
     name = models.CharField(max_length=255)
     subdomain = models.SlugField(unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -32,7 +33,7 @@ class Tenant(models.Model):
         return super().delete(*args, **kwargs)
 
 
-class TenantEmailSettings(models.Model):
+class TenantEmailSettings(AuditedModel):
     DOMAIN_STATUS_CHOICES = [
         ('none', 'Not configured'),
         ('pending', 'Pending verification'),

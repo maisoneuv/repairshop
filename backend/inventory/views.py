@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 import django_filters
 from django_filters.rest_framework import DjangoFilterBackend
 
+from core.audit import AUDIT_UPDATE_FIELDS, stamp_created, stamp_updated
 from core.mixins import TenantScopedMixin
 from core.views import BaseListView
 from core.utils import build_table_data
@@ -484,16 +485,16 @@ class ReceiveDeliveryView(APIView):
 
             # Bulk create transactions (signal won't fire for bulk_create,
             # but we handle balances manually above)
-            InventoryTransaction.objects.bulk_create(transactions_to_create)
+            InventoryTransaction.objects.bulk_create(stamp_created(transactions_to_create))
             created_count = len(transactions_to_create)
 
             # Save balances
             if balances_to_create:
-                InventoryBalance.objects.bulk_create(balances_to_create)
+                InventoryBalance.objects.bulk_create(stamp_created(balances_to_create))
             if balances_to_update:
                 InventoryBalance.objects.bulk_update(
-                    balances_to_update,
-                    ['current_quantity', 'rack', 'shelf_slot', 'average_cost'],
+                    stamp_updated(balances_to_update),
+                    ['current_quantity', 'rack', 'shelf_slot', 'average_cost', *AUDIT_UPDATE_FIELDS],
                 )
 
         return Response({

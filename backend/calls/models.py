@@ -1,8 +1,9 @@
 from django.db import models
 from tenants.models import Tenant
+from core.audit import AuditedModel
 
 
-class Call(models.Model):
+class Call(AuditedModel):
     TYPE_CHOICES = [('incoming', 'Incoming'), ('outbound', 'Outbound')]
 
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='calls')

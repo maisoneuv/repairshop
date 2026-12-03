@@ -5,6 +5,7 @@ from django.db.models import Max
 
 from core.phone import DEFAULT_REGION, region_for_tenant, to_e164_from_parts
 from tenants.models import Tenant
+from core.audit import AuditedModel
 
 
 class AppointmentType(models.TextChoices):
@@ -30,7 +31,7 @@ class AppointmentSource(models.TextChoices):
     SMS = "sms", "Text message"
 
 
-class Route(models.Model):
+class Route(AuditedModel):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
     date = models.DateField()
     driver = models.ForeignKey(
@@ -61,7 +62,7 @@ class Route(models.Model):
         return f"{self.date} {self.driver or 'unassigned'}"
 
 
-class Appointment(models.Model):
+class Appointment(AuditedModel):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
     reference_id = models.CharField(max_length=50, blank=True, null=True)
     type = models.CharField(max_length=20, choices=AppointmentType.choices, default=AppointmentType.PICKUP)
@@ -165,7 +166,7 @@ class Appointment(models.Model):
                 self.reference_id = None
 
 
-class AvailabilityWindow(models.Model):
+class AvailabilityWindow(AuditedModel):
     appointment = models.ForeignKey(Appointment, on_delete=models.CASCADE, related_name="availability_windows")
     date = models.DateField(null=True, blank=True)
     # Python's date.weekday(): Monday is 0.

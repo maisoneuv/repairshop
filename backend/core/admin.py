@@ -4,12 +4,14 @@ from django.contrib.auth.models import Permission
 from django.utils.translation import gettext_lazy as _
 
 from core.admin_mixins import TenantAwareImportExportAdmin, TenantAwareImportExportMixin
+from core.audit import audit_update_kwargs
 from core.models import Address, Note, Role, RolePermission, User, UserRole, APIKey, Setting, CustomField
 from django.contrib import messages
 from django.utils.html import format_html
 
 class UserRoleInline(admin.TabularInline):
     model = UserRole
+    fk_name = 'user'
     extra = 1
     autocomplete_fields = ['role']
 
@@ -263,7 +265,7 @@ class APIKeyAdmin(TenantAwareImportExportAdmin):
     @admin.action(description='Revoke selected API keys (set inactive)')
     def revoke_api_keys(self, request, queryset):
         """Revoke API keys by setting them inactive"""
-        count = queryset.update(is_active=False)
+        count = queryset.update(is_active=False, **audit_update_kwargs())
         self.message_user(
             request,
             f'Successfully revoked {count} API key(s). They can no longer authenticate.',
@@ -273,7 +275,7 @@ class APIKeyAdmin(TenantAwareImportExportAdmin):
     @admin.action(description='Activate selected API keys')
     def activate_api_keys(self, request, queryset):
         """Reactivate previously revoked API keys"""
-        count = queryset.update(is_active=True)
+        count = queryset.update(is_active=True, **audit_update_kwargs())
         self.message_user(
             request,
             f'Successfully activated {count} API key(s). They can now authenticate.',

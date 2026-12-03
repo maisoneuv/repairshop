@@ -13,6 +13,7 @@ from core.utils import as_bool
 from django.db.models import Max
 
 from tenants.models import Tenant
+from core.audit import AuditedModel
 
 # Picklist values for work items and tasks are now stored in the PicklistValue model
 # and managed via Django admin instead of hardcoded lists.
@@ -44,7 +45,7 @@ payment_methods = [
 ]
 
 
-class TaskType(models.Model):
+class TaskType(AuditedModel):
     """
     Represents a type/category of task (e.g., Diagnosis, Repair, Testing, Customer Contact).
     Can be tenant-specific or system-wide.
@@ -65,7 +66,7 @@ class TaskType(models.Model):
         return self.name
 
 
-class TaskTypeValidationRule(models.Model):
+class TaskTypeValidationRule(AuditedModel):
     """
     Defines required fields for a specific task type.
     These rules are checked when a task is marked as 'Done'.
@@ -83,7 +84,9 @@ class TaskTypeValidationRule(models.Model):
         return f"{self.task_type.name} - {self.field_name} ({'required' if self.is_required else 'optional'})"
 
 
-class WorkItem(models.Model):
+class WorkItem(AuditedModel):
+    audit_ignored_fields = frozenset({'summary_status', 'summary_request_id'})
+
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
     reference_id = models.CharField(max_length=50, blank=True, null=True)
     description = models.TextField()
@@ -218,7 +221,7 @@ class WorkItem(models.Model):
         ]
 
 
-class Task(models.Model):
+class Task(AuditedModel):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
     reference_id = models.CharField(max_length=50, blank=True, null=True)
     summary = models.TextField(blank=True, null=True)
@@ -357,7 +360,7 @@ def _values_match(actual, expected):
     return str(actual) == str(expected)
 
 
-class ProcessTemplate(models.Model):
+class ProcessTemplate(AuditedModel):
     """A tenant's repair process — the ordered set of stages. One default per shop."""
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='process_templates')
     name = models.CharField(max_length=100)
@@ -376,7 +379,7 @@ class ProcessTemplate(models.Model):
         return f"{self.name} ({self.tenant})"
 
 
-class StageDefinition(models.Model):
+class StageDefinition(AuditedModel):
     """One stage in a process (New, Diagnosis, Quote…). Parallel to the legacy
     `WorkItem.status`; `status_value` links to the PicklistValue/status string
     so advancing a stage can dual-write the legacy status."""
@@ -600,7 +603,7 @@ class StageDefinition(models.Model):
             raise ValidationError({'recap_sources': errors})
 
 
-class StageOutcome(models.Model):
+class StageOutcome(AuditedModel):
     """A way to leave a stage: Advance / Pause / Exit."""
     KIND_CHOICES = [
         ('advance', 'Advance'),
@@ -628,7 +631,7 @@ class StageOutcome(models.Model):
         return f"{self.get_kind_display()}: {self.label}"
 
 
-class CheckpointField(models.Model):
+class CheckpointField(AuditedModel):
     """Puts a field on a stage's checkpoint. The field is either a tenant
     `core.CustomField` or a standard WorkItem column referenced by key."""
     stage = models.ForeignKey(StageDefinition, on_delete=models.CASCADE, related_name='checkpoint_fields')
@@ -649,7 +652,7 @@ class CheckpointField(models.Model):
         return self.custom_field.label if self.custom_field else self.standard_key
 
 
-class WorkItemPause(models.Model):
+class WorkItemPause(AuditedModel):
     """A work item's active pause overlay. At most one per work item."""
     HELD_BY_CHOICES = OWNER_ROLE_CHOICES
     work_item = models.OneToOneField(WorkItem, on_delete=models.CASCADE, related_name='pause')
@@ -664,9 +667,11 @@ class WorkItemPause(models.Model):
         return f"{self.work_item.reference_id} paused on {self.waiting_on}"
 
 
-class StageTransition(models.Model):
+class StageTransition(AuditedModel):
     """Append-only audit of every advance / pause / resolve / exit / start / back.
     Preserves each repair's real history so the template can be edited live."""
+    track_change_history = False
+
     KIND_CHOICES = [
         ('start', 'Start'),
         ('advance', 'Advance'),
@@ -706,9 +711,11 @@ class StageTransition(models.Model):
         return f"{self.work_item.reference_id}: {self.kind} → {self.to_stage_id}"
 
 
-class Notification(models.Model):
+class Notification(AuditedModel):
     """A queue nudge for one person. Restrained: only handoff / bounce /
     resolved-for-you / due (see §7E)."""
+    track_change_history = False
+
     TYPE_CHOICES = [
         ('handoff', 'Handed to you'),
         ('bounce', 'Needs your call'),

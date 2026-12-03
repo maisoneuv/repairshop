@@ -7,6 +7,8 @@ from django.urls import reverse
 from django.utils.safestring import mark_safe
 from django import forms
 
+from core.audit import audit_update_kwargs
+
 from .models import FormTemplate, FormDocument
 from .widgets import MergeFieldCKEditorWidget
 
@@ -116,7 +118,7 @@ class FormTemplateAdmin(admin.ModelAdmin):
 
     def deactivate_template(self, request, queryset):
         """Admin action to deactivate selected templates"""
-        count = queryset.update(is_active=False)
+        count = queryset.update(is_active=False, **audit_update_kwargs())
         self.message_user(request, f"Deactivated {count} template(s).")
     deactivate_template.short_description = "Deactivate selected templates"
 

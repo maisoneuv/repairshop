@@ -2,6 +2,7 @@ from django.db import models
 from mptt.models import MPTTModel, TreeForeignKey
 from service.models import Location
 from tenants.models import TenantModelMixin
+from core.audit import AuditedModel
 
 UNIT_CHOICES = [
     ('pcs', 'Pieces'),
@@ -17,7 +18,7 @@ ITEM_TYPE_CHOICES = [
 ]
 
 
-class Category(TenantModelMixin, MPTTModel):
+class Category(TenantModelMixin, MPTTModel, AuditedModel):
     name = models.CharField(max_length=255)
     parent = TreeForeignKey(
         'self',
@@ -40,7 +41,7 @@ class Category(TenantModelMixin, MPTTModel):
         return self.name
 
 
-class Device(models.Model):
+class Device(AuditedModel):
     model = models.CharField(max_length=255, blank=True, null=True)
     manufacturer = models.CharField(max_length=255, blank=True, null=True)
     category = models.ForeignKey(Category, blank=True, null=True, on_delete=models.SET_NULL)
@@ -51,7 +52,7 @@ class Device(models.Model):
         return f"{display_model} ({display_manufacturer})"
 
 
-class InventoryList(TenantModelMixin):
+class InventoryList(TenantModelMixin, AuditedModel):
     name = models.CharField(max_length=255, null=False, blank=False)
     location = models.OneToOneField(Location, on_delete=models.CASCADE, null=True)
 
@@ -59,7 +60,7 @@ class InventoryList(TenantModelMixin):
         return self.name
 
 
-class InventoryItem(TenantModelMixin):
+class InventoryItem(TenantModelMixin, AuditedModel):
     name = models.CharField(max_length=255, null=False, blank=False)
     sku = models.CharField(max_length=100, blank=True, null=True)
     description = models.TextField(blank=True, null=True)
@@ -74,7 +75,7 @@ class InventoryItem(TenantModelMixin):
         return self.name
 
 
-class Supplier(TenantModelMixin):
+class Supplier(TenantModelMixin, AuditedModel):
     name = models.CharField(max_length=100)
 
     class Meta:
@@ -84,7 +85,7 @@ class Supplier(TenantModelMixin):
         return self.name
 
 
-class PurchaseOrder(TenantModelMixin):
+class PurchaseOrder(TenantModelMixin, AuditedModel):
 
     DRAFT = 'draft'
     OPEN = 'open'
@@ -121,7 +122,7 @@ class PurchaseOrder(TenantModelMixin):
         return self.order_number or f"PO-{self.pk}"
 
 
-class PurchaseOrderItem(TenantModelMixin):
+class PurchaseOrderItem(TenantModelMixin, AuditedModel):
     purchase_order = models.ForeignKey(PurchaseOrder, on_delete=models.CASCADE, related_name='line_items')
     inventory_item = models.ForeignKey(InventoryItem, on_delete=models.CASCADE, related_name='purchase_line_items')
     quantity = models.PositiveIntegerField()
@@ -133,7 +134,8 @@ class PurchaseOrderItem(TenantModelMixin):
         return f"{self.quantity} {self.quantity_unit}"
 
 
-class InventoryTransaction(TenantModelMixin):
+class InventoryTransaction(TenantModelMixin, AuditedModel):
+    track_change_history = False
 
     PURCHASE = 'PUR'
     SALE = 'SAL'
@@ -164,7 +166,7 @@ class InventoryTransaction(TenantModelMixin):
     work_item = models.ForeignKey('tasks.WorkItem', on_delete=models.SET_NULL, blank=True, null=True, related_name='inventory_transactions')
 
 
-class InventoryBalance(TenantModelMixin):
+class InventoryBalance(TenantModelMixin, AuditedModel):
     inventory_item = models.ForeignKey(InventoryItem, on_delete=models.CASCADE, related_name='inventory_balances')
     inventory_list = models.ForeignKey(InventoryList, on_delete=models.CASCADE, related_name='inventory_balances')
     current_quantity = models.IntegerField(default=0)
