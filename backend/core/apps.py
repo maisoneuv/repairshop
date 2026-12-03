@@ -9,3 +9,5 @@ class CoreConfig(AppConfig):
         # Connect Anymail webhook signal receivers (delivery tracking + inbound replies).
         from . import email_webhooks  # noqa: F401
         from . import signals  # noqa: F401
+        from . import change_history
+        change_history.install()

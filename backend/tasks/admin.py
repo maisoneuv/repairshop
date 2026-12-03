@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.contrib import messages
 
 from core.admin_mixins import TenantAwareImportExportAdmin
+from core.audit import audit_update_kwargs
 from core.models import PicklistValue
 
 from .models import (
@@ -129,7 +130,7 @@ class PicklistValueAdmin(TenantAwareImportExportAdmin):
     @admin.action(description="Activate selected values")
     def activate_values(self, request, queryset):
         """Bulk activate selected picklist values"""
-        updated = queryset.update(is_active=True)
+        updated = queryset.update(is_active=True, **audit_update_kwargs())
         self.message_user(request, f"{updated} value(s) activated.", messages.SUCCESS)
 
     @admin.action(description="Deactivate selected values")
@@ -149,7 +150,7 @@ class PicklistValueAdmin(TenantAwareImportExportAdmin):
             )
             return
 
-        updated = queryset.update(is_active=False)
+        updated = queryset.update(is_active=False, **audit_update_kwargs())
         self.message_user(request, f"{updated} value(s) deactivated.", messages.SUCCESS)
 
     def delete_model(self, request, obj):

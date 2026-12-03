@@ -4,9 +4,10 @@ from django.db.models import Q
 
 from tenants.models import Tenant
 from tasks.models import WorkItem
+from core.audit import AuditedModel
 
 
-class FormTemplate(models.Model):
+class FormTemplate(AuditedModel):
     """
     Generic template for generating PDFs (intake forms, invoices, quotes, etc.)
     Each tenant can have one active template per form type.
@@ -98,7 +99,7 @@ class FormTemplate(models.Model):
         super().save(*args, **kwargs)
 
 
-class FormDocument(models.Model):
+class FormDocument(AuditedModel):
     """
     Generated PDF document from a template.
     Tracks all form documents created for work items.

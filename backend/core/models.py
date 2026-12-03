@@ -17,6 +17,7 @@ import uuid
 
 
 from tenants.models import Tenant
+from core.audit import AuditedModel
 
 
 class UserManager(BaseUserManager):
@@ -39,7 +40,10 @@ class UserManager(BaseUserManager):
         return self.create_user(email, password, **extra_fields)
 
 
-class User(AbstractUser, PermissionsMixin):
+class User(AbstractUser, PermissionsMixin, AuditedModel):
+    audit_ignored_fields = frozenset({'last_login', 'last_full_login_at', 'last_activity_at', 'password_reset_sent_at'})
+    audit_redacted_fields = frozenset({'password', 'pin_hash'})
+
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True)
     email = models.EmailField(unique=True, max_length=255, verbose_name='email address')
     company = models.CharField(max_length=255, null=True)
@@ -97,7 +101,9 @@ class User(AbstractUser, PermissionsMixin):
 DEFAULT_COUNTRY = "Poland"
 
 
-class Address(models.Model):
+class Address(AuditedModel):
+    audit_ignored_fields = frozenset({'latitude', 'longitude', 'geocode_status', 'geocoded_at'})
+
     street = models.CharField(max_length=255)
     city = models.CharField(max_length=100)
     building_number = models.CharField(max_length=50)
@@ -184,7 +190,7 @@ class TimeStampedModel(models.Model):
     class Meta:
         abstract = True
 
-class Note(models.Model):
+class Note(AuditedModel):
     # What kind of contact this entry records. Additive and defaulted: existing
     # rows and any code that doesn't know about it keep behaving as plain notes.
     KIND_CHOICES = [
@@ -213,7 +219,7 @@ class Note(models.Model):
         ]
 
 
-class PicklistValue(models.Model):
+class PicklistValue(AuditedModel):
     """
     Tenant-specific customizable picklist values for dropdown fields.
     Allows admins to define custom status values, currencies, and other dropdown options.
@@ -298,7 +304,7 @@ class PicklistValue(models.Model):
         return f"{self.category}: {self.name} ({self.tenant})"
 
 
-class Role(models.Model):
+class Role(AuditedModel):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='roles')
     name = models.CharField(max_length=100)
     description = models.TextField(blank=True)
@@ -310,7 +316,7 @@ class Role(models.Model):
         return f"{self.name} ({self.tenant.name})"
 
 
-class RolePermission(models.Model):
+class RolePermission(AuditedModel):
     role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name='role_permissions')
     permission = models.ForeignKey(Permission, on_delete=models.CASCADE)
 
@@ -320,7 +326,7 @@ class RolePermission(models.Model):
     def __str__(self):
         return f"{self.role.name} → {self.permission.codename}"
 
-class UserRole(models.Model):
+class UserRole(AuditedModel):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='user_roles')
     role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name='user_roles')
 
@@ -331,11 +337,13 @@ class UserRole(models.Model):
         return f"{self.user.email} → {self.role.name} ({self.role.tenant.name})"
 
 
-class APIKey(TimeStampedModel):
+class APIKey(TimeStampedModel, AuditedModel):
     """
     API keys for external system authentication.
     Each key is tenant-scoped and has role-based permissions.
     """
+    audit_redacted_fields = frozenset({'key_hash'})
+
     # Identity
     tenant = models.ForeignKey(
         Tenant,
@@ -555,7 +563,7 @@ class APIKey(TimeStampedModel):
         ).exists()
 
 
-class Setting(models.Model):
+class Setting(AuditedModel):
     """
     Custom settings supporting both global defaults (tenant=null)
     and tenant-specific overrides.
@@ -743,7 +751,10 @@ class Setting(models.Model):
         return result
 
 
-class EmailMessage(models.Model):
+class EmailMessage(AuditedModel):
+    audit_ignored_fields = frozenset({'status', 'sent_at', 'delivered_at', 'provider_message_id', 'error_message'})
+    audit_redacted_fields = frozenset({'reply_token'})
+
     STATUS_CHOICES = [
         ('queued', 'Queued'),
         ('sending', 'Sending'),
@@ -796,7 +807,7 @@ class EmailMessage(models.Model):
         ]
 
 
-class EmailAttachment(models.Model):
+class EmailAttachment(AuditedModel):
     email = models.ForeignKey(EmailMessage, on_delete=models.CASCADE, related_name='attachments')
     file = models.FileField(upload_to='email_attachments/%Y/%m/')
     filename = models.CharField(max_length=255)
@@ -807,7 +818,7 @@ class EmailAttachment(models.Model):
         return self.filename
 
 
-class EmailTemplate(models.Model):
+class EmailTemplate(AuditedModel):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='email_templates')
     name = models.CharField(max_length=255)
     subject = models.CharField(max_length=998, blank=True)
@@ -824,7 +835,7 @@ class EmailTemplate(models.Model):
         return f"{self.name} ({self.tenant})"
 
 
-class CustomField(models.Model):
+class CustomField(AuditedModel):
     MODEL_CHOICES = [
         ('workitem', 'Work Item'),
         ('task', 'Task'),
@@ -877,7 +888,7 @@ def photo_thumb_path(instance, filename):
     return f"photos/{instance.tenant_id}/{model}/{instance.object_id}/thumbs/{uuid.uuid4().hex}.{ext}"
 
 
-class Photo(models.Model):
+class Photo(AuditedModel):
     """A photo attached to any tenant-scoped object (WorkItem, Task, Asset).
 
     Uses the same generic-FK shape as Note/EmailMessage so one model serves
@@ -937,12 +948,14 @@ class Photo(models.Model):
         return self.filename or f"Photo #{self.pk}"
 
 
-class PhotoUploadLink(models.Model):
+class PhotoUploadLink(AuditedModel):
     """Short-lived, single-object token that authorizes photo uploads from an
     unauthenticated phone (scanned QR). Hashed like APIKey; never stored
     plaintext. Unlike APIKey it targets exactly one object and expires quickly
     — it's a one-off upload session, not a standing credential.
     """
+    audit_redacted_fields = frozenset({'token_hash'})
+
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='photo_upload_links')
 
     content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)

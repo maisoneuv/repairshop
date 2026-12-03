@@ -6,6 +6,7 @@ from inventory.models import Device
 from core.models import Address, Photo
 from core.phone import DEFAULT_REGION, region_for_tenant, to_e164_from_parts
 from tenants.models import Tenant
+from core.audit import AuditedModel
 
 referral_sources = [
     ('Internet Search', 'Internet Search'),
@@ -18,7 +19,7 @@ referral_sources = [
     ('Other', 'Other')
 ]
 
-class Customer(models.Model):
+class Customer(AuditedModel):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
     first_name = models.CharField(max_length=255)
     last_name = models.CharField(max_length=255, blank=True, null=True)
@@ -105,7 +106,7 @@ class Customer(models.Model):
         ]
 
 
-class Lead(models.Model):
+class Lead(AuditedModel):
     STATUS_CHOICES = [
         ('new', 'New'),
         ('contacted', 'Contacted'),
@@ -160,13 +161,13 @@ class Lead(models.Model):
         super().save(*args, **kwargs)
 
 
-class Opportunity(models.Model):
+class Opportunity(AuditedModel):
     lead = models.ForeignKey(Lead, on_delete=models.SET_NULL, blank=True, null=True)
     customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, blank=True, null=True)
     description = models.TextField(blank=False)
 
 
-class Asset(models.Model):
+class Asset(AuditedModel):
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, null=False, blank=False)
     serial_number = models.CharField(max_length=255, null=True, blank=True)
     device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name='assets', null=True)

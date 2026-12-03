@@ -9,6 +9,7 @@ django-htmx
 django-autocomplete-light
 django-filter
 django-extensions
+django-auditlog==3.4.2
 
 # Celery and Redis for async tasks
 celery==5.4.0

@@ -6,12 +6,13 @@ from django.db.models import Sum, TextChoices
 
 from core.models import User, Address
 from tenants.models import Tenant
+from core.audit import AuditedModel
 
 class RepairShopType(models.TextChoices):
     INTERNAL = "internal", "Internal shop"
     PARTNER  = "partner",  "Partner shop"
 
-class RepairShop(models.Model):
+class RepairShop(AuditedModel):
     tenant = models.ForeignKey("tenants.Tenant", on_delete=models.CASCADE)
     name   = models.CharField(max_length=120)
     type   = models.CharField(max_length=20, choices=RepairShopType.choices, default=RepairShopType.INTERNAL)
@@ -31,7 +32,7 @@ class LocationType(TextChoices):
     CUSTOMER_ADDRESS = "customer", "Customer address"
     FREEFORM = "freeform", "Other address"
 
-class Location(models.Model):
+class Location(AuditedModel):
     tenant = models.ForeignKey("tenants.Tenant", on_delete=models.CASCADE)
     name = models.CharField(max_length=255, blank=False, null=False)
     type = models.CharField(choices=LocationType.choices, default='shop')
@@ -61,7 +62,7 @@ employee_roles = [
 ]
 
 
-class Employee(models.Model):
+class Employee(AuditedModel):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE)
     user = models.OneToOneField(User, on_delete=models.PROTECT)
     role = models.CharField(max_length=100)
@@ -81,7 +82,7 @@ class Employee(models.Model):
         ]
 
 
-class CashRegister(models.Model):
+class CashRegister(AuditedModel):
     tenant = models.ForeignKey("tenants.Tenant", on_delete=models.CASCADE)
     shop = models.ForeignKey(RepairShop, on_delete=models.CASCADE, related_name="cash_registers")
     name = models.CharField(max_length=120)
@@ -122,7 +123,7 @@ class CashTransactionType(models.TextChoices):
     ADJUSTMENT = "adjustment", "Adjustment"
 
 
-class CashTransaction(models.Model):
+class CashTransaction(AuditedModel):
     tenant = models.ForeignKey("tenants.Tenant", on_delete=models.CASCADE)
     register = models.ForeignKey(
         CashRegister,

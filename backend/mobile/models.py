@@ -9,9 +9,12 @@ from django.db import models
 
 from service.models import Employee
 from tenants.models import Tenant
+from core.audit import AuditedModel
 
 
-class MobileDevice(models.Model):
+class MobileDevice(AuditedModel):
+    audit_ignored_fields = frozenset({'last_seen_at'})
+
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="mobile_devices")
     employee = models.ForeignKey(
         Employee, on_delete=models.CASCADE, related_name="mobile_devices"
