@@ -71,8 +71,13 @@ class StageDefinitionConfigSerializer(FullCleanMixin, serializers.ModelSerialize
         model = StageDefinition
         fields = ['id', 'process', 'key', 'name', 'status_value', 'owner_role',
                   'guidance', 'recap_sources', 'skip_when', 'order',
-                  'work_item_count']
+                  'work_item_count', 'is_terminal']
         read_only_fields = ['id']
+
+    is_terminal = serializers.SerializerMethodField()
+
+    def get_is_terminal(self, obj):
+        return not obj.outcomes.exists()
 
     def get_work_item_count(self, obj):
         """How many repairs are sitting here right now — what the delete guard

@@ -13,10 +13,14 @@ Surfaces (design/work-item-detail-redesign/WORK_ITEM_DETAIL_MODEL.md §7E):
   GET  /api/tasks/work-items/{id}/process/     — stepper + checkpoint + history
   GET  /api/tasks/my-work/                     — the queue, sectioned
   GET  /api/tasks/all-work-items/              — oversight list
+  GET  /api/tasks/guided-dashboard/            — home dashboard (open work)
   GET  /api/tasks/notifications/               — bell (unread first)
   POST /api/tasks/notifications/{id}/read/
 """
-from django.db.models import Q
+from datetime import timedelta
+
+from django.db.models import OuterRef, Q, Subquery
+from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -27,15 +31,15 @@ from core.utils import guided_process_enabled, validate_custom_field_values
 from service.models import Employee
 
 from . import process_service
-from .models import Notification, StageDefinition, StageOutcome, WorkItem
+from .models import Notification, StageDefinition, StageOutcome, StageTransition, WorkItem
 from .process_serializers import (
-    NotificationSerializer, QueueWorkItemSerializer, WorkItemProcessSerializer,
+    _display, NotificationSerializer, QueueWorkItemSerializer, WorkItemProcessSerializer,
 )
 from .serializers import WorkItemSerializer
 
 QUEUE_SELECT_RELATED = (
     'customer', 'owner__user', 'technician__user', 'current_stage', 'pause',
-    'customer_asset__device',
+    'customer_asset__device__category',
 )
 # The row's state depends on whether its stage has any outcomes (a terminal
 # stage reads as Done, not In progress) — prefetch or that's a query per row.
@@ -392,7 +396,7 @@ class AllWorkItemsView(GuidedProcessGateMixin, TenantScopedMixin, generics.ListA
     filter_backends = []
 
     def get_queryset(self):
-        qs = super().get_queryset().filter(current_stage__isnull=False)
+        qs = self._apply_scope(super().get_queryset().filter(current_stage__isnull=False))
         user = self.request.user
         tenant = getattr(self.request, 'tenant', None)
         if user.is_superuser or not tenant:
@@ -404,6 +408,143 @@ class AllWorkItemsView(GuidedProcessGateMixin, TenantScopedMixin, generics.ListA
                 Q(technician__user=user) | Q(owner__user=user)
             ).order_by('-created_date')
         return qs.none()
+
+    def _apply_scope(self, qs):
+        """`?scope=open` / `?scope=closed` split on the terminal stage (no
+        outcomes = nowhere left to go). Omitted = everything, as before."""
+        scope = self.request.query_params.get('scope')
+        if scope == 'open':
+            return qs.filter(current_stage__outcomes__isnull=False).distinct()
+        if scope == 'closed':
+            return qs.filter(current_stage__outcomes__isnull=True)
+        return qs
+
+
+# --- home dashboard ---------------------------------------------------------
+
+WAITING_TOO_LONG = timedelta(days=3)
+NOT_PICKED_UP = timedelta(days=1)
+MY_WORK_PREVIEW = 5
+ATTENTION_PREVIEW = 10
+
+
+class GuidedDashboardView(AllWorkItemsView):
+    """Home on the guided process: my plate, the pipeline by stage, what's
+    stuck, and who's carrying what. Open work only, same visibility rules as
+    the oversight list."""
+
+    def _apply_scope(self, qs):
+        return qs.filter(current_stage__outcomes__isnull=False).distinct()
+
+    def list(self, request, *args, **kwargs):
+        entered = (StageTransition.objects
+                   .filter(work_item=OuterRef('pk'), to_stage=OuterRef('current_stage'))
+                   .order_by('-at').values('at')[:1])
+        items = list(self.get_queryset().annotate(stage_entered_at=Subquery(entered)))
+        now = timezone.now()
+        today = timezone.localdate()
+        ctx = self.get_serializer_context()
+        employee = current_employee(request)
+        tenant = getattr(request, 'tenant', None)
+        user = request.user
+        can_view_all = user.is_superuser or bool(
+            tenant and user.has_permission('view_all_workitems', tenant))
+
+        def paused(i):
+            return getattr(i, 'pause', None) is not None
+
+        def responsible(i):
+            if paused(i) and i.pause.reassigned:
+                return i.owner
+            return process_service.responsible_employee(i, i.current_stage)
+
+        def state(i):
+            return 'waiting' if paused(i) else (i.progress or 'pending')
+
+        def entered_at(i):
+            return i.stage_entered_at or i.created_date
+
+        def rows(items_, limit):
+            data = QueueWorkItemSerializer(items_[:limit], many=True, context=ctx).data
+            for row, item in zip(data, items_):
+                row['stage_entered_at'] = entered_at(item)
+            return {'count': len(items_), 'items': data}
+
+        def overdue(i):
+            return bool(i.due_date) and i.due_date < today
+
+        mine = [i for i in items if employee and getattr(responsible(i), 'id', None) == employee.id]
+        to_start = sorted([i for i in mine if state(i) == 'pending'], key=entered_at)
+        my_work = {
+            'to_start': rows(to_start, MY_WORK_PREVIEW),
+            'in_progress': rows([i for i in mine if state(i) == 'in_progress'], MY_WORK_PREVIEW),
+            'waiting': rows([i for i in mine if state(i) == 'waiting'], MY_WORK_PREVIEW),
+        }
+
+        stages = list(
+            StageDefinition.objects
+            .filter(process__tenant=tenant, process__is_default=True)
+            .prefetch_related('outcomes').order_by('order')
+        ) if tenant else []
+        known = {s.id for s in stages}
+        for i in items:
+            if i.current_stage_id not in known:
+                stages.append(i.current_stage)
+                known.add(i.current_stage_id)
+        pipeline = []
+        for stage in stages:
+            if not stage.outcomes.all().exists():
+                continue
+            here = [i for i in items if i.current_stage_id == stage.id]
+            pipeline.append({
+                'key': stage.key, 'name': stage.name, 'order': stage.order,
+                'count': len(here),
+                'overdue': sum(1 for i in here if overdue(i)),
+                'waiting': sum(1 for i in here if paused(i)),
+            })
+
+        attention = {
+            'overdue': rows(sorted([i for i in items if overdue(i)], key=lambda i: i.due_date),
+                            ATTENTION_PREVIEW),
+            'waiting_too_long': rows(
+                sorted([i for i in items if paused(i) and now - i.pause.since > WAITING_TOO_LONG],
+                       key=lambda i: i.pause.since),
+                ATTENTION_PREVIEW),
+            'not_picked_up': rows(
+                sorted([i for i in items if state(i) == 'pending'
+                        and now - entered_at(i) > NOT_PICKED_UP], key=entered_at),
+                ATTENTION_PREVIEW),
+            'no_one_responsible': rows([i for i in items if responsible(i) is None],
+                                       ATTENTION_PREVIEW),
+        }
+
+        workload = []
+        if can_view_all:
+            by_person = {}
+            for i in items:
+                person = responsible(i)
+                if person is None:
+                    continue
+                entry = by_person.setdefault(person.id, {
+                    'id': person.id, 'name': _display(person),
+                    'pending': 0, 'in_progress': 0, 'waiting': 0, 'total': 0,
+                })
+                entry[state(i)] += 1
+                entry['total'] += 1
+            workload = sorted(by_person.values(), key=lambda e: (-e['total'], e['name']))
+
+        return Response({
+            'employee': {'id': employee.id, 'name': str(employee)} if employee else None,
+            'can_view_all': can_view_all,
+            'my_work': my_work,
+            'pipeline': pipeline,
+            'attention': attention,
+            'workload': workload,
+            'thresholds': {
+                'waiting_days': WAITING_TOO_LONG.days,
+                'not_picked_up_days': NOT_PICKED_UP.days,
+            },
+        })
 
 
 # --- notifications ----------------------------------------------------------
