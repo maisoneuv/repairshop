@@ -2,7 +2,7 @@
 Customer search service using hybrid search approach
 """
 from django.db.models import Q, Count, Prefetch, Case, When, IntegerField, Value
-from core.phone import DEFAULT_REGION, region_for_tenant, to_e164_from_parts
+from core.phone import DEFAULT_REGION, region_for_tenant, strip_separators, to_e164_from_parts
 from core.phone_search import normalize_phone_query
 from .models import Customer
 from tasks.models import WorkItem
@@ -160,7 +160,7 @@ def match_or_create_customer(tenant, *, first_name, last_name=None, email=None, 
         last_name=last_name or '',
         email=email or None,
         prefix=prefix,
-        phone_number=phone_number,
+        phone_number=strip_separators(phone_number),
         address=address,
     )
     return customer, True

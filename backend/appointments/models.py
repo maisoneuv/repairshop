@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
 from django.db.models import Max
 
-from core.phone import DEFAULT_REGION, region_for_tenant, to_e164_from_parts
+from core.phone import DEFAULT_REGION, region_for_tenant, strip_separators, to_e164_from_parts
 from tenants.models import Tenant
 
 
@@ -143,6 +143,7 @@ class Appointment(models.Model):
         return f"APT-{max_id + 1}"
 
     def save(self, *args, **kwargs):
+        self.phone_number = strip_separators(self.phone_number)
         self.phone_e164 = to_e164_from_parts(
             self.prefix,
             self.phone_number,
