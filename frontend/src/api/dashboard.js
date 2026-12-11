@@ -9,3 +9,8 @@ export async function fetchDashboard() {
     throw new Error("Failed to load dashboard");
   }
 }
+
+export async function fetchGuidedDashboard() {
+  const response = await apiClient.get("/api/tasks/guided-dashboard/");
+  return response.data;
+}

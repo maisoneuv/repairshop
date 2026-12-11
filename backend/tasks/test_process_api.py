@@ -8,12 +8,14 @@ Covers the two things most likely to break in this slice:
 
 Run: `python manage.py test tasks.test_process_api`
 """
+from datetime import timedelta
 from io import StringIO
 
 from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core.models import (
@@ -151,7 +153,8 @@ class GuidedProcessAPITestCase(TestCase):
     def test_routes_are_404_when_flag_is_off(self):
         client = self.client_for(self.owner_user)
         for path in [self.url("process"), "/api/tasks/my-work/",
-                     "/api/tasks/all-work-items/", "/api/tasks/notifications/"]:
+                     "/api/tasks/all-work-items/", "/api/tasks/guided-dashboard/",
+                     "/api/tasks/notifications/"]:
             self.assertEqual(client.get(path).status_code, 404, path)
         for path in [self.url("start"), self.url("advance"),
                      self.url("pause"), self.url("resolve")]:
@@ -486,6 +489,23 @@ class GuidedProcessAPITestCase(TestCase):
         # active work there either.
         row = self.client_for(self.owner_user).get("/api/tasks/all-work-items/").json()[0]
         self.assertEqual(row["state"], "done")
+        self.assertTrue(row["stage"]["is_terminal"])
+
+        client = self.client_for(self.owner_user)
+        closed_ids = [r["id"] for r in client.get("/api/tasks/all-work-items/?scope=closed").json()]
+        open_ids = [r["id"] for r in client.get("/api/tasks/all-work-items/?scope=open").json()]
+        self.assertIn(self.work_item.id, closed_ids)
+        self.assertNotIn(self.work_item.id, open_ids)
+
+    def test_oversight_list_open_scope_keeps_active_work(self):
+        self.enable_flag()
+        self._hand_to_technician()
+        rows = self.client_for(self.owner_user).get("/api/tasks/all-work-items/?scope=open").json()
+        row = [r for r in rows if r["id"] == self.work_item.id][0]
+        self.assertFalse(row["stage"]["is_terminal"])
+        self.assertIn("order", row["stage"])
+        self.assertIn("device_category_name", row)
+        self.assertEqual(row["owner"]["id"], self.work_item.owner_id)
 
     def test_cannot_target_a_stage_from_another_process(self):
         self.enable_flag()
@@ -1005,6 +1025,44 @@ class GuidedProcessAPITestCase(TestCase):
             owner=employee, dropoff_point=location, current_stage=stage,
             progress="pending")
         return {"user": user, "employee": employee, "work_item": work_item}
+
+    def test_dashboard_shows_handoff_in_queue_pipeline_and_workload(self):
+        self.enable_flag()
+        self._hand_to_technician()
+
+        tech = self.client_for(self.tech_user).get("/api/tasks/guided-dashboard/").json()
+        self.assertEqual(tech["my_work"]["to_start"]["count"], 1)
+        self.assertEqual(tech["my_work"]["to_start"]["items"][0]["id"], self.work_item.id)
+
+        owner = self.client_for(self.owner_user).get("/api/tasks/guided-dashboard/").json()
+        self.assertEqual(owner["my_work"]["to_start"]["count"], 0)
+        pipeline = {p["key"]: p for p in owner["pipeline"]}
+        self.assertEqual(pipeline["diagnosis"]["count"], 1)
+        self.assertNotIn("closed", pipeline)
+        if owner["can_view_all"]:
+            tech_load = [w for w in owner["workload"] if w["id"] == self.tech.id][0]
+            self.assertEqual(tech_load["pending"], 1)
+
+    def test_dashboard_flags_stale_handoffs_and_long_waits(self):
+        self.enable_flag()
+        self._hand_to_technician()
+        StageTransition.objects.filter(work_item=self.work_item).update(
+            at=timezone.now() - timedelta(days=2))
+
+        data = self.client_for(self.owner_user).get("/api/tasks/guided-dashboard/").json()
+        self.assertEqual(
+            [r["id"] for r in data["attention"]["not_picked_up"]["items"]], [self.work_item.id])
+        self.assertEqual(data["attention"]["waiting_too_long"]["count"], 0)
+
+        self.client_for(self.tech_user).post(self.url("start"), {}, format="json")
+        self.client_for(self.tech_user).post(
+            self.url("pause"), {"outcome_id": self.diag_pause.id}, format="json")
+        WorkItemPause.objects.filter(work_item=self.work_item).update(
+            since=timezone.now() - timedelta(days=4))
+
+        data = self.client_for(self.owner_user).get("/api/tasks/guided-dashboard/").json()
+        self.assertEqual(data["attention"]["waiting_too_long"]["count"], 1)
+        self.assertEqual(data["attention"]["not_picked_up"]["count"], 0)
 
     def _hand_to_technician(self):
         client = self.client_for(self.owner_user)

@@ -9,7 +9,9 @@ from .views import (
     DashboardView,
     AgendaView,
 )
-from .process_views import AllWorkItemsView, MyWorkView, NotificationViewSet
+from .process_views import (
+    AllWorkItemsView, GuidedDashboardView, MyWorkView, NotificationViewSet,
+)
 from .process_config_views import (
     CheckpointFieldConfigViewSet,
     ProcessTemplateViewSet,
@@ -42,6 +44,7 @@ urlpatterns = [
     # Guided-process queues (§7E)
     path('my-work/', MyWorkView.as_view(), name="my_work"),
     path('all-work-items/', AllWorkItemsView.as_view(), name="all_work_items"),
+    path('guided-dashboard/', GuidedDashboardView.as_view(), name="guided_dashboard"),
 ]
 
 # Router URLs come first so they take precedence

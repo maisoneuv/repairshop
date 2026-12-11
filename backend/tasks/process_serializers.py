@@ -586,16 +586,18 @@ class QueueWorkItemSerializer(serializers.ModelSerializer):
     and who it's currently with."""
     customer_name = serializers.SerializerMethodField()
     device_name = serializers.SerializerMethodField()
+    device_category_name = serializers.SerializerMethodField()
     stage = serializers.SerializerMethodField()
     state = serializers.SerializerMethodField()
     pause = WorkItemPauseSerializer(read_only=True)
     responsible = serializers.SerializerMethodField()
+    owner = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkItem
         fields = ['id', 'reference_id', 'description', 'customer_name',
-                  'device_name', 'stage', 'progress', 'state', 'pause',
-                  'responsible', 'priority', 'due_date', 'created_date', 'status']
+                  'device_name', 'device_category_name', 'stage', 'progress', 'state', 'pause',
+                  'responsible', 'owner', 'priority', 'due_date', 'created_date', 'status']
 
     def get_customer_name(self, obj):
         # Customer has no `name` column — full_name()/__str__ is the display.
@@ -607,15 +609,24 @@ class QueueWorkItemSerializer(serializers.ModelSerializer):
             return None
         return f"{device.manufacturer or ''} {device.model or ''}".strip() or None
 
+    def get_device_category_name(self, obj):
+        device = getattr(getattr(obj, 'customer_asset', None), 'device', None)
+        category = getattr(device, 'category', None)
+        return category.name if category else None
+
     def get_stage(self, obj):
         stage = obj.current_stage
         if stage is None:
             return None
         return {'id': stage.id, 'key': stage.key, 'name': stage.name,
-                'owner_role': stage.owner_role}
+                'owner_role': stage.owner_role, 'order': stage.order,
+                'is_terminal': _is_terminal(stage)}
 
     def get_state(self, obj):
         return _state_of(obj, obj.current_stage, getattr(obj, 'pause', None))
+
+    def get_owner(self, obj):
+        return _employee_brief(obj.owner, role='owner')
 
     def get_responsible(self, obj):
         from .process_service import responsible_employee

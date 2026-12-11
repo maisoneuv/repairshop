@@ -7,6 +7,8 @@ import apiClient from "../../api/apiClient";
 import { getPicklistPath, getEmployeeListPath } from "../../api/autocompleteApi";
 import { buildStatusColorMap, getStatusStyle } from "../../utils/statusColors";
 import WorkItemBoard from "./WorkItemBoard";
+import GuidedWorkItemList from "./GuidedWorkItemList";
+import { useGuidedProcessEnabled } from "../../hooks/useGuidedProcess";
 
 const COLUMNS = [
     { key: "reference_id", label: "RMA #" },
@@ -19,6 +21,12 @@ const COLUMNS = [
 const EXCLUDED_STATUSES = ["Resolved"];
 
 export default function WorkItemList() {
+    const guided = useGuidedProcessEnabled();
+    if (guided === null) return null;
+    return guided ? <GuidedWorkItemList /> : <LegacyWorkItemList />;
+}
+
+function LegacyWorkItemList() {
     const { employee } = useUser();
     const [searchParams, setSearchParams] = useSearchParams();
     const [items, setItems] = useState([]);

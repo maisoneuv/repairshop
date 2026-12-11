@@ -118,8 +118,9 @@ export async function fetchMyWork() {
 }
 
 /** Oversight list — every guided work item with stage, state and holder. */
-export async function fetchAllGuidedWork() {
-    const response = await apiClient.get("/api/tasks/all-work-items/");
+export async function fetchAllGuidedWork({ scope } = {}) {
+    const params = scope ? { scope } : {};
+    const response = await apiClient.get("/api/tasks/all-work-items/", { params });
     return response.data;
 }
 
