@@ -324,6 +324,14 @@ class CompletionTests(AppointmentApiTestCase):
         self.assertEqual(WorkItem.objects.get(pk=response.data["work_item_id"]).customer, existing)
         self.assertEqual(Customer.objects.filter(tenant=self.tenant).count(), 1)
 
+    def test_phone_separators_are_stripped_and_new_customer_is_created(self):
+        appointment = make_appointment(self.tenant, phone_number="601-234 567")
+        self.assertEqual(appointment.phone_number, "601234567")
+        response = self.api("post", f"/appointments/{appointment.id}/complete/")
+        self.assertEqual(response.status_code, 200, response.data)
+        customer = WorkItem.objects.get(pk=response.data["work_item_id"]).customer
+        self.assertEqual(customer.phone_number, "601234567")
+
     def test_complete_twice_is_rejected(self):
         appointment = make_appointment(self.tenant)
         self.api("post", f"/appointments/{appointment.id}/complete/")

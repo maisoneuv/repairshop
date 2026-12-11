@@ -24,6 +24,16 @@ DEFAULT_REGION = "PL"
 _PHONE_LIKE = re.compile(r"^[+\d\s()\-.]+$")
 
 
+_SEPARATORS = re.compile(r"[\s\-.()]")
+
+
+def strip_separators(raw):
+    """"601 234-567" -> "601234567"; leaves None/empty untouched."""
+    if not raw:
+        return raw
+    return _SEPARATORS.sub("", str(raw))
+
+
 def to_e164(raw, region=DEFAULT_REGION):
     """Reduce a number to E.164 (e.g. "+48601234567"), or return None.
 
